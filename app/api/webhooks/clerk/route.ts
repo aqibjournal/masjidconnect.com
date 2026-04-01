@@ -65,15 +65,69 @@ export async function POST(req: Request) {
   try {
     const supabase = getSupabaseAdmin();
 
-    if (eventType === "user.created" || eventType === "user.updated") {
+    if (eventType === "user.created") {
       const { id, email_addresses, first_name, last_name, image_url, username, phone_numbers } = evt.data;
       
       const primaryEmail = email_addresses?.[0]?.email_address || null;
       const primaryPhone = phone_numbers?.[0]?.phone_number || null;
       const fullName = [first_name, last_name].filter(Boolean).join(" ") || null;
 
+      // For new users, set default role to "member"
       const profileData = {
         id,
+        email: primaryEmail,
+        full_name: fullName,
+        username: username || null,
+        avatar_url: image_url || null,
+        phone: primaryPhone,
+        role: "member", // Default role for new users
+        is_active: true,
+        is_verified: false,
+        updated_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      };
+
+      const { error } = await supabase
+        .from("profiles")
+        .insert(profileData);
+
+      if (error) {
+        // If insert fails (e.g., user already exists), try upsert without role
+        if (error.code === "23505") {
+          const { error: upsertError } = await supabase
+            .from("profiles")
+            .update({
+              email: primaryEmail,
+              full_name: fullName,
+              username: username || null,
+              avatar_url: image_url || null,
+              phone: primaryPhone,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id);
+
+          if (upsertError) {
+            console.error("Error updating existing profile:", upsertError);
+            return new Response("Error syncing user to database", { status: 500 });
+          }
+        } else {
+          console.error("Error creating profile:", error);
+          return new Response("Error syncing user to database", { status: 500 });
+        }
+      }
+
+      console.log(`User created with default role 'member': ${id}`);
+    }
+
+    if (eventType === "user.updated") {
+      const { id, email_addresses, first_name, last_name, image_url, username, phone_numbers } = evt.data;
+      
+      const primaryEmail = email_addresses?.[0]?.email_address || null;
+      const primaryPhone = phone_numbers?.[0]?.phone_number || null;
+      const fullName = [first_name, last_name].filter(Boolean).join(" ") || null;
+
+      // For updates, don't change the role - only update profile info
+      const profileData = {
         email: primaryEmail,
         full_name: fullName,
         username: username || null,
@@ -84,14 +138,15 @@ export async function POST(req: Request) {
 
       const { error } = await supabase
         .from("profiles")
-        .upsert(profileData, { onConflict: "id" });
+        .update(profileData)
+        .eq("id", id);
 
       if (error) {
-        console.error("Error upserting profile:", error);
+        console.error("Error updating profile:", error);
         return new Response("Error syncing user to database", { status: 500 });
       }
 
-      console.log(`User ${eventType === "user.created" ? "created" : "updated"}: ${id}`);
+      console.log(`User updated: ${id}`);
     }
 
     if (eventType === "user.deleted") {

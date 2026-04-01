@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+import { Badge } from "@/components/ui/badge"
 import {
   LayoutDashboard,
   Building2,
@@ -20,8 +21,12 @@ import {
   Sun,
   LogOut,
   ChevronLeft,
+  UserCog,
 } from "lucide-react"
 import { useTheme } from "next-themes"
+import { ProtectedRoute } from "@/components/protected-route"
+import { useAuth } from "@/lib/auth-context"
+import { getRoleDisplayName } from "@/lib/auth-utils"
 
 const sidebarItems = [
   { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
@@ -30,11 +35,21 @@ const sidebarItems = [
   { name: "Finance", href: "/admin/finance", icon: DollarSign },
   { name: "Announcements", href: "/admin/announcements", icon: Megaphone },
   { name: "Community", href: "/admin/community", icon: Users },
+  { name: "User Management", href: "/admin/users", icon: UserCog, superAdminOnly: true },
   { name: "Settings", href: "/admin/settings", icon: Settings },
-]
+] as const
 
-function SidebarContent({ pathname }: { pathname: string }) {
+function SidebarContent({ pathname, isSuperAdmin }: { pathname: string; isSuperAdmin: boolean }) {
   const { theme, setTheme } = useTheme()
+  const { profile, signOut } = useAuth()
+
+  // Filter sidebar items based on user role
+  const filteredItems = sidebarItems.filter(item => {
+    if ('superAdminOnly' in item && item.superAdminOnly) {
+      return isSuperAdmin
+    }
+    return true
+  })
 
   return (
     <div className="flex h-full flex-col">
@@ -43,9 +58,19 @@ function SidebarContent({ pathname }: { pathname: string }) {
         <span className="font-semibold text-lg">Admin Panel</span>
       </div>
 
+      {/* User info */}
+      {profile && (
+        <div className="px-4 py-3 border-b border-sidebar-border">
+          <p className="text-sm font-medium text-sidebar-foreground truncate">{profile.full_name || profile.email}</p>
+          <Badge variant="outline" className="mt-1 text-xs bg-sidebar-primary/20 text-sidebar-primary border-sidebar-primary/30">
+            {getRoleDisplayName(profile.role)}
+          </Badge>
+        </div>
+      )}
+
       <ScrollArea className="flex-1 px-3 py-4">
         <nav className="space-y-1">
-          {sidebarItems.map((item) => {
+          {filteredItems.map((item) => {
             const isActive = pathname === item.href || 
               (item.href !== "/admin" && pathname.startsWith(item.href))
             return (
@@ -95,6 +120,7 @@ function SidebarContent({ pathname }: { pathname: string }) {
           variant="ghost"
           size="sm"
           className="w-full justify-start text-destructive hover:text-destructive hover:bg-destructive/10"
+          onClick={() => signOut()}
         >
           <LogOut className="mr-2 h-4 w-4" />
           Sign Out
@@ -111,20 +137,22 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const { isSuperAdmin } = useAuth()
 
   return (
-    <div className="flex min-h-screen bg-background">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-sidebar text-sidebar-foreground">
-        <SidebarContent pathname={pathname} />
-      </aside>
+    <ProtectedRoute requiredRoles={["admin", "super_admin"]}>
+      <div className="flex min-h-screen bg-background">
+        {/* Desktop Sidebar */}
+        <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-sidebar text-sidebar-foreground">
+          <SidebarContent pathname={pathname} isSuperAdmin={isSuperAdmin} />
+        </aside>
 
-      {/* Mobile Sidebar */}
-      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-        <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground">
-          <SidebarContent pathname={pathname} />
-        </SheetContent>
-      </Sheet>
+        {/* Mobile Sidebar */}
+        <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground">
+            <SidebarContent pathname={pathname} isSuperAdmin={isSuperAdmin} />
+          </SheetContent>
+        </Sheet>
 
       {/* Main Content */}
       <div className="flex-1 lg:pl-64">
@@ -150,6 +178,6 @@ export default function AdminLayout({
           </div>
         </main>
       </div>
-    </div>
+    </ProtectedRoute>
   )
 }
