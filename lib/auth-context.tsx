@@ -5,7 +5,18 @@ import { useUser, useClerk } from "@clerk/nextjs";
 import { createClient } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type UserRole = "admin" | "shura" | "imam" | "member";
+export type UserRole = "super_admin" | "admin" | "shura" | "imam" | "member";
+
+// Role hierarchy - higher index = higher privilege
+export const ROLE_HIERARCHY: UserRole[] = ["member", "imam", "shura", "admin", "super_admin"];
+
+export function getRoleLevel(role: UserRole): number {
+  return ROLE_HIERARCHY.indexOf(role);
+}
+
+export function hasRoleOrHigher(userRole: UserRole, requiredRole: UserRole): boolean {
+  return getRoleLevel(userRole) >= getRoleLevel(requiredRole);
+}
 
 export interface Profile {
   id: string;
@@ -29,11 +40,13 @@ interface AuthContextType {
   loading: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  isSuperAdmin: boolean;
   isAdmin: boolean;
   isShura: boolean;
   isImam: boolean;
   isMember: boolean;
   hasRole: (roles: UserRole[]) => boolean;
+  canAccess: (requiredRole: UserRole) => boolean;
   isSignedIn: boolean;
 }
 
@@ -127,7 +140,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const hasRole = (roles: UserRole[]) => {
     if (!profile) return false;
+    // Super admin has all roles
+    if (profile.role === "super_admin") return true;
     return roles.includes(profile.role);
+  };
+
+  const canAccess = (requiredRole: UserRole) => {
+    if (!profile) return false;
+    return hasRoleOrHigher(profile.role, requiredRole);
   };
 
   const loading = !isClerkLoaded || profileLoading;
@@ -138,11 +158,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loading,
     signOut,
     refreshProfile,
-    isAdmin: profile?.role === "admin",
-    isShura: profile?.role === "shura",
-    isImam: profile?.role === "imam",
-    isMember: profile?.role === "member",
+    isSuperAdmin: profile?.role === "super_admin",
+    isAdmin: profile?.role === "admin" || profile?.role === "super_admin",
+    isShura: profile?.role === "shura" || profile?.role === "admin" || profile?.role === "super_admin",
+    isImam: profile?.role === "imam" || hasRoleOrHigher(profile?.role ?? "member", "imam"),
+    isMember: true, // Everyone who has a profile is at least a member
     hasRole,
+    canAccess,
     isSignedIn: isSignedIn ?? false,
   };
 
